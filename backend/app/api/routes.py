@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from app.agents.graph import MAX_RETRIES, bug_hunter_app
+from app.agents.graph import MAX_RETRIES, get_bug_hunter_app
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.vcs.github_client import GitHubClient
@@ -41,7 +41,7 @@ def _verify_signature(payload: bytes, signature: str | None, secret: str) -> boo
         return True
     if not signature or not signature.startswith("sha256="):
         return False
-    expected = "sha256=" + hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    expected = "sha256=" + hmac.HMAC(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)
 
 
@@ -90,7 +90,8 @@ def _run_job_sync(job_id: str, req: JobTriggerRequest) -> None:
         }
 
         final_state: dict = dict(initial_state)
-        for event in bug_hunter_app.stream(initial_state):
+        graph = get_bug_hunter_app()
+        for event in graph.stream(initial_state):
             for _, node_update in event.items():
                 final_state.update(node_update)
                 job["status"] = final_state.get("status", job["status"])
