@@ -5,6 +5,8 @@ from app.agents.state import AgentState
 
 MAX_RETRIES = 5
 
+_compiled_graph = None
+
 
 def _route_after_verify(state: AgentState) -> str:
     if state.get("verified"):
@@ -39,4 +41,9 @@ def build_bug_hunter_graph():
     return graph.compile()
 
 
-bug_hunter_app = build_bug_hunter_graph()
+def get_bug_hunter_app():
+    """Lazy singleton — only compiles the graph on first call."""
+    global _compiled_graph
+    if _compiled_graph is None:
+        _compiled_graph = build_bug_hunter_graph()
+    return _compiled_graph
