@@ -7,6 +7,16 @@ from requests.exceptions import ReadTimeout
 
 from app.config import get_settings
 
+# Module-level cached Docker client for connection reuse
+_docker_client: docker.DockerClient | None = None
+
+
+def _get_docker_client() -> docker.DockerClient:
+    global _docker_client
+    if _docker_client is None:
+        _docker_client = docker.from_env()
+    return _docker_client
+
 
 @dataclass
 class SandboxResult:
@@ -29,7 +39,7 @@ class SandboxManager:
         self.image = image or settings.sandbox_image
         self.mem_limit = mem_limit or settings.sandbox_mem_limit
         self.timeout_seconds = timeout_seconds or settings.sandbox_timeout_seconds
-        self.client = docker.from_env()
+        self.client = _get_docker_client()
 
     def run_command(
         self,
@@ -51,6 +61,8 @@ class SandboxManager:
                 mem_limit=self.mem_limit,
                 memswap_limit=self.mem_limit,
                 pids_limit=128,
+                cpu_period=100000,
+                cpu_quota=50000,
                 detach=True,
             )
 
@@ -68,6 +80,12 @@ class SandboxManager:
 
             stdout = container.logs(stdout=True, stderr=False).decode("utf-8", errors="replace")
             stderr = container.logs(stdout=False, stderr=True).decode("utf-8", errors="replace")
+
+            # Truncate oversized output to prevent memory bloat
+            max_output = 50_000
+            stdout = stdout[:max_output]
+            stderr = stderr[:max_output]
+
             if timed_out:
                 stderr = f"{stderr}\nCommand timed out after {effective_timeout}s".strip()
 
