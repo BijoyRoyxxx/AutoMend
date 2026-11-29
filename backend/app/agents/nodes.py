@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-import re
 import litellm
 
 from app.agents.state import AgentState
@@ -30,8 +29,28 @@ def _call_llm_json(system_prompt: str, user_prompt: str) -> dict:
 
     resp = litellm.completion(**kwargs)
     raw = resp.choices[0].message.content or "{}"
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    return json.loads(match.group(0) if match else raw)
+    # Strip markdown code fences if present
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        first_newline = cleaned.index("\n") if "\n" in cleaned else 3
+        cleaned = cleaned[first_newline + 1:]
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3]
+        cleaned = cleaned.strip()
+    # Find the outermost JSON object by matching balanced braces
+    start = cleaned.find("{")
+    if start == -1:
+        return json.loads(raw)
+    depth, end = 0, start
+    for i in range(start, len(cleaned)):
+        if cleaned[i] == "{":
+            depth += 1
+        elif cleaned[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+    return json.loads(cleaned[start:end + 1])
 
 
 def _safe_repo_path(repo_dir: str, rel_path: str) -> Path:
