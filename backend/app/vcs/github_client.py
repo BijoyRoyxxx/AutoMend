@@ -1,5 +1,6 @@
 import os
 import shutil
+import stat
 from urllib.parse import urlparse, urlunparse
 
 from git import Repo
@@ -25,9 +26,14 @@ class GitHubClient:
         return urlunparse(parsed._replace(netloc=authed_netloc))
 
     def clone_repo(self, repo_url: str, dest_dir: str, branch: str | None = None) -> Repo:
+        dest_dir = os.path.abspath(dest_dir)
         if os.path.exists(dest_dir):
-            shutil.rmtree(dest_dir)
-        os.makedirs(dest_dir, exist_ok=True)
+            def _handle_readonly(func, path, _exc_info):
+                os.chmod(path, stat.S_IWRITE)
+                func(path)
+
+            shutil.rmtree(dest_dir, onerror=_handle_readonly)
+        os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
         kwargs = {"branch": branch} if branch else {}
         return Repo.clone_from(self._auth_url(repo_url), dest_dir, **kwargs)
 
