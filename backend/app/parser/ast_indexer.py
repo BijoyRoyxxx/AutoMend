@@ -1,15 +1,12 @@
 import os
 from pathlib import Path
-from tree_sitter_languages import get_parser
+import tree_sitter
 
 IGNORED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".next", "dist", ".pytest_cache"}
-EXT_TO_LANG = {
-    ".py": "python",
-    ".js": "javascript",
-    ".jsx": "javascript",
-    ".ts": "typescript",
-    ".tsx": "tsx",
-}
+
+# Maps file extension to (tree-sitter language module, language name)
+_LANG_REGISTRY: dict[str, tuple] = {}
+
 SYMBOL_NODE_TYPES = {
     "function_definition",
     "class_definition",
@@ -17,6 +14,32 @@ SYMBOL_NODE_TYPES = {
     "class_declaration",
     "method_definition",
 }
+
+
+def _get_parser(ext: str) -> tree_sitter.Parser | None:
+    """Lazily load tree-sitter parsers for supported file extensions."""
+    if ext in _LANG_REGISTRY:
+        return _LANG_REGISTRY[ext]
+
+    lang = None
+    try:
+        if ext == ".py":
+            import tree_sitter_python as tsp
+            lang = tree_sitter.Language(tsp.language())
+        elif ext in (".js", ".jsx"):
+            import tree_sitter_javascript as tsjs
+            lang = tree_sitter.Language(tsjs.language())
+    except (ImportError, AttributeError):
+        _LANG_REGISTRY[ext] = None
+        return None
+
+    if lang is None:
+        _LANG_REGISTRY[ext] = None
+        return None
+
+    parser = tree_sitter.Parser(lang)
+    _LANG_REGISTRY[ext] = parser
+    return parser
 
 
 def get_repo_tree(repo_dir: str, max_depth: int = 4) -> str:
@@ -52,19 +75,14 @@ def _extract_symbol_name(node, source_bytes: bytes) -> str | None:
 def find_symbol(repo_dir: str, symbol_name: str) -> list[dict]:
     root = Path(repo_dir).resolve()
     matches: list[dict] = []
-    parsers: dict[str, object] = {}
 
     for current, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
         for fname in sorted(files):
             ext = Path(fname).suffix.lower()
-            lang = EXT_TO_LANG.get(ext)
-            if not lang:
+            parser = _get_parser(ext)
+            if parser is None:
                 continue
-
-            if lang not in parsers:
-                parsers[lang] = get_parser(lang)
-            parser = parsers[lang]
 
             file_path = Path(current) / fname
             try:
