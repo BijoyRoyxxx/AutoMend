@@ -11,7 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from git import Repo  # noqa: E402
-from app.agents.graph import MAX_RETRIES, bug_hunter_app  # noqa: E402
+from app.agents.graph import MAX_RETRIES, get_bug_hunter_app  # noqa: E402
 from app.vcs.github_client import GitHubClient  # noqa: E402
 
 
@@ -50,7 +50,7 @@ def evaluate_task(task: dict, work_root: str) -> dict:
     }
 
     start = time.time()
-    result = bug_hunter_app.invoke(initial_state)
+    result = get_bug_hunter_app().invoke(initial_state)
     elapsed = round(time.time() - start, 2)
 
     return {
